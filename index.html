@@ -176,7 +176,7 @@
 
         canvas#obbyCanvas, canvas#drawCanvas, #world3dCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
     </style>
-<style>#openObbyBtn,#openMemoryBtn,#openDrawBtn,#openMusicBtn,#openCareBtn{display:none!important}</style>
+<style>#openDrawBtn,#openMusicBtn,#openCareBtn{display:none!important}</style>
 </head>
 <body>
     <div id="appStage" class="stage-16-9 flex flex-col">
@@ -1653,6 +1653,25 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             speakInstant(text, emotion);
         }
 
+        // Vikidia : encyclopédie pour les 8-13 ans
+        async function chercherVikidia(q) {
+            const simple = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const vides = /^(c|est|quoi|qu|qui|que|quel|quelle|quels|quelles|un|une|le|la|les|l|de|des|du|d|sur|a|au|aux|et|en|ce|ca|comment|pourquoi|quand|ou|combien|parle|parles|moi|dis|explique|sais|tu|connais|je|veux|savoir|sont|es|il|elle|ils|fait|font)$/;
+            const mots = simple(q).split(/[^a-z0-9]+/).filter(m => m && !vides.test(m));
+            if (!mots.length) return null;
+            const api = async p => (await fetch(`https://fr.vikidia.org/w/api.php?format=json&origin=*&${new URLSearchParams(p)}`, { signal: AbortSignal.timeout(6000) })).json();
+            const r = await api({ action: 'query', list: 'search', srsearch: mots.join(' '), srlimit: 5 });
+            const page = r.query?.search?.find(x => mots.some(m => m.length > 2 && simple(x.title).includes(m.replace(/s$/, ''))));
+            if (!page) return null;
+            const d = await api({ action: 'parse', page: page.title, prop: 'text', redirects: 1 });
+            const doc = new DOMParser().parseFromString(d.parse?.text?.['*'] || '', 'text/html');
+            doc.querySelectorAll('table, sup, style, .infobox, .thumb').forEach(n => n.remove());
+            const texte = [...doc.querySelectorAll('p')].map(p => p.textContent.trim()).find(t => t.length > 60);
+            if (!texte) return null;
+            const phrases = texte.match(/[^.!?]+[.!?]+/g) || [texte];
+            return `${phrases.slice(0, 3).join('').trim().slice(0, 400)} (Source : Vikidia)`;
+        }
+
         function handleChat(raw) {
             const q = (raw || '').trim(); if (!q || isThinking) return;
             document.getElementById('chatInput').value = '';
@@ -1664,8 +1683,9 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             document.getElementById('thinkingDots').classList.remove('hidden');
             document.getElementById('bubbleText').classList.add('hidden');
             setMouth('thinking');
-            setTimeout(() => {
+            setTimeout(async () => {
                 const res = smartLocalReply(q);
+                if (res.inconnu) { const t = await chercherVikidia(q).catch(() => null); if (t) res.text = t; }
                 isThinking = false;
                 document.getElementById('thinkingDots').classList.add('hidden');
                 document.getElementById('bubbleText').classList.remove('hidden');
@@ -1840,20 +1860,44 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
         }
         $('nextQuizBtn').onclick = () => { qi++; showQuiz(); };
 
-        // Memory
-        let memGame = 0;
+        // Memory : 3 niveaux, chrono et record
+        let memGame = 0, memSize = 6, memTimer = 0;
+        const memBar = document.createElement('div'); memBar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center';
+        const memInfo = document.createElement('p'); memInfo.className = 'text-sm font-black text-slate-700 text-center';
+        [['Facile', 6], ['Moyen', 8], ['Difficile', 10]].forEach(([nom, n]) => {
+            const b = document.createElement('button'); b.type = 'button'; b.textContent = nom; b.dataset.n = n;
+            b.onclick = () => { memSize = n; startMemory(); }; memBar.append(b);
+        });
+        $('memoryGrid').before(memBar, memInfo);
         function startMemory() {
-            const game = ++memGame; let open = [], found = 0, moves = 0;
-            $('memMoves').textContent = 0;
-            $('memoryGrid').replaceChildren(...mix([...'🤖🚀⭐🐱🌈🍎', ...'🤖🚀⭐🐱🌈🍎']).map(e => {
-                const b = document.createElement('button'); b.type = 'button'; b.textContent = '❔'; b.className = 'btn-3d btn-3d-white text-3xl rounded-2xl h-16';
+            const game = ++memGame; let open = [], found = 0, moves = 0, debut = 0;
+            clearInterval(memTimer);
+            [...memBar.children].forEach(b => b.className = `btn-3d ${+b.dataset.n === memSize ? 'btn-3d-blue' : 'btn-3d-white'} font-bold px-3 py-1 rounded-full text-xs`);
+            const cle = `bipbopMemory${memSize}`, record = Number(localStorage.getItem(cle)) || 0;
+            const info = sec => memInfo.textContent = `⏱️ ${sec} s${record ? ` · 🏆 Record : ${record} s` : ''}`;
+            info(0); $('memMoves').textContent = 0;
+            const cartes = ['🤖','🚀','⭐','🐱','🌈','🍎','🦖','⚽','🎈','🐙'].slice(0, memSize);
+            $('memoryGrid').style.gridTemplateColumns = `repeat(${memSize === 10 ? 5 : 4},minmax(0,1fr))`;
+            $('memoryGrid').replaceChildren(...mix([...cartes, ...cartes]).map(e => {
+                const b = document.createElement('button'); b.type = 'button'; b.textContent = '❔'; b.className = 'btn-3d btn-3d-white text-3xl rounded-2xl h-14';
+                b.style.transition = 'transform .15s';
+                const tourner = (t) => { b.style.transform = 'scaleX(0)'; setTimeout(() => { b.textContent = t; b.style.transform = ''; }, 150); };
+                b.tourner = tourner;
                 b.onclick = () => {
-                    if (open.length === 2 || b.textContent !== '❔') return;
-                    b.textContent = e; open.push(b); playBeep(520, 0.05);
+                    if (open.length === 2 || b.dataset.vu) return;
+                    if (!debut) { debut = Date.now(); memTimer = setInterval(() => { if (!isOpen('memoryModal')) return clearInterval(memTimer); info(Math.floor((Date.now() - debut) / 1000)); }, 500); }
+                    b.dataset.vu = '1'; b.dataset.e = e; tourner(e); open.push(b); playBeep(520, 0.05);
                     if (open.length < 2) return;
                     $('memMoves').textContent = ++moves;
-                    if (open[0].textContent === e) { open = []; if (++found === 6) { addRewards(5, 20); played(); showToast('Memory réussi !', '🃏'); } }
-                    else setTimeout(() => { if (game !== memGame) return; open.forEach(x => x.textContent = '❔'); open = []; }, 800);
+                    if (open[0].dataset.e === e) {
+                        open.forEach(x => x.style.opacity = '.6'); open = []; playStarSound();
+                        if (++found === memSize) {
+                            clearInterval(memTimer);
+                            const t = Math.max(1, Math.round((Date.now() - debut) / 1000));
+                            if (!record || t < record) localStorage.setItem(cle, t);
+                            info(t); addRewards(memSize, memSize * 4); played(); showToast(!record || t < record ? `Nouveau record : ${t} s !` : 'Memory réussi !', '🃏');
+                        }
+                    } else setTimeout(() => { if (game !== memGame) return; open.forEach(x => { delete x.dataset.vu; x.tourner('❔'); }); open = []; }, 800);
                 };
                 return b;
             }));
@@ -1881,26 +1925,58 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             hideModal('drawModal'); unlockTrophy('draw1'); typeAndSpeak('Waouh, quel beau dessin ! Bravo, artiste !', 'excited');
         };
 
-        // Mini-Obby
+        // Mini-Obby : 3 vies, pièces, plateformes mobiles, trampolines et record
         const oc = $('obbyCanvas'), keys = {}; let octx, run = 0;
         function startObby() {
             const id = ++run; octx = fit(oc); $('obbyOverlay').classList.add('screen-hidden'); $('obbyScore').textContent = 0;
-            const H = oc.height; let x = 40, y = H - 90, vy = 0, jumps = 2, score = 0, cam = 0, last = performance.now();
-            const plats = [{ x: 0, y: H - 40, w: 180 }];
-            keys.jump = false;
+            const H = oc.height, record = Number(localStorage.getItem('bipbopObby')) || 0;
+            let x = 40, y = H - 90, vy = 0, jumps = 2, score = 0, pieces = 0, vies = 3, cam = 0, temps = 0, last = performance.now();
+            const plats = [{ x: 0, bx: 0, y: H - 40, w: 180, done: true }];
+            let sur = plats[0], sauf = plats[0];
+            keys.jump = keys.left = keys.right = false;
+            const ajouter = () => {
+                const p = plats.at(-1), n = plats.length, dur = Math.min(40, n);
+                const nx = p.bx + p.w + 45 + Math.random() * 40 + dur;
+                const np = { x: nx, bx: nx, y: Math.max(H * .45, Math.min(H - 30, p.y + Math.random() * 80 - 40)), w: 100 - dur + Math.random() * 50, piece: Math.random() < .5 };
+                if (n > 5 && n % 4 === 0) np.bouge = true; else if (n > 3 && n % 7 === 0) np.ressort = true;
+                plats.push(np);
+            };
             const frame = (now) => {
                 if (id !== run || !isOpen('obbyModal')) return;
-                const k = Math.min(2, (now - last) / 16.7); last = now;
-                while (plats.at(-1).x < cam + oc.width * 2) { const p = plats.at(-1); plats.push({ x: p.x + p.w + 50 + Math.random() * 50, y: Math.max(H * .4, Math.min(H - 30, p.y + Math.random() * 80 - 40)), w: 80 + Math.random() * 60 }); }
+                const k = Math.min(2, (now - last) / 16.7); last = now; temps += k;
+                while (plats.at(-1).bx < cam + oc.width * 2) ajouter();
+                plats.forEach(p => { if (p.bouge) { const avant = p.x; p.x = p.bx + Math.sin(temps / 40) * 30; if (sur === p) x += p.x - avant; } });
                 x = Math.max(cam, x + ((keys.right ? 4 : 0) - (keys.left ? 4 : 0)) * k);
                 if (keys.jump && jumps > 0) { vy = -9.5; jumps--; playBeep(600, 0.05); } keys.jump = false;
-                const oy = y; vy += .5 * k; y += vy * k;
-                plats.forEach(p => { if (vy > 0 && x + 20 > p.x && x < p.x + p.w && oy + 24 <= p.y + 1 && y + 24 >= p.y) { y = p.y - 24; vy = 0; jumps = 2; if (p !== plats[0] && !p.done) { p.done = true; $('obbyScore').textContent = ++score; if (score === 3) unlockTrophy('obby1'); } } });
+                const oy = y; vy += .5 * k; y += vy * k; sur = null;
+                for (const p of plats) {
+                    if (vy >= 0 && x + 20 > p.x && x < p.x + p.w && oy + 24 <= p.y + 1 && y + 24 >= p.y) {
+                        y = p.y - 24; vy = 0; jumps = 2; sur = p; sauf = p;
+                        if (!p.done) { p.done = true; $('obbyScore').textContent = ++score; if (score === 3) unlockTrophy('obby1'); }
+                        if (p.ressort) { vy = -13; jumps = 1; sur = null; playBeep(900, 0.1); }
+                    }
+                    if (p.piece && Math.abs(x + 10 - (p.x + p.w / 2)) < 22 && Math.abs(y + 12 - (p.y - 22)) < 24) { p.piece = false; pieces++; playStarSound(); }
+                }
                 cam = Math.max(cam, x - oc.width * .4);
-                octx.fillStyle = '#BAE6FD'; octx.fillRect(0, 0, oc.width, H);
-                plats.forEach(p => { octx.fillStyle = p.done ? '#FBBF24' : '#22C55E'; octx.fillRect(p.x - cam, p.y, p.w, 12); });
-                octx.font = '24px serif'; octx.textBaseline = 'top'; octx.fillText('🤖', x - cam - 2, y);
-                if (y > H) { $('obbyOverlayTitle').textContent = `Score : ${score}. On recommence ?`; $('obbyOverlay').classList.remove('screen-hidden'); if (score) addRewards(Math.min(score, 10), score * 2); played(); return; }
+                octx.fillStyle = score >= 20 ? '#312E81' : score >= 10 ? '#FDBA74' : '#BAE6FD'; octx.fillRect(0, 0, oc.width, H);
+                octx.textBaseline = 'top'; octx.font = '18px serif';
+                plats.forEach(p => {
+                    octx.fillStyle = p.ressort ? '#EC4899' : p.bouge ? '#8B5CF6' : p.done ? '#FBBF24' : '#22C55E';
+                    octx.fillRect(p.x - cam, p.y, p.w, 12);
+                    if (p.piece) octx.fillText('🪙', p.x + p.w / 2 - cam - 9, p.y - 32);
+                });
+                octx.font = '24px serif'; octx.fillText('🤖', x - cam - 2, y);
+                octx.font = 'bold 15px sans-serif'; octx.fillStyle = score >= 20 ? '#fff' : '#0F172A';
+                octx.fillText(`${'❤️'.repeat(vies)}  🪙 ${pieces}  🏆 ${Math.max(record, score)}`, 10, 8);
+                if (y > H) {
+                    if (--vies > 0) { x = sauf.x + sauf.w / 2; y = sauf.y - 70; vy = 0; jumps = 2; playBeep(200, 0.2); }
+                    else {
+                        if (score > record) localStorage.setItem('bipbopObby', score);
+                        $('obbyOverlayTitle').textContent = `${score > record ? 'Nouveau record' : 'Score'} : ${score}. On recommence ?`;
+                        $('obbyOverlay').classList.remove('screen-hidden');
+                        if (score) addRewards(Math.min(score, 20) + pieces, score * 2); played(); return;
+                    }
+                }
                 requestAnimationFrame(frame);
             };
             requestAnimationFrame(frame);
@@ -2066,7 +2142,7 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             const k = KNOW.find(([re]) => re.test(s)); if (k) return say(k[1]);
             if (/bonjour|salut|coucou/.test(s)) return say(`Coucou ${appState.pseudo || 'mon ami'} ! Je suis content de te voir.`, 'excited');
             if (/espace|fait|apprends|savais/.test(s)) return say(`Le savais-tu ? ${pick(FACTS)}`, 'excited');
-            return say('Je ne sais pas encore répondre à ça. Demande-moi une blague, une devinette, un calcul, ou parle-moi des volcans ou de la Lune !');
+            return { ...say('Je ne sais pas encore répondre à ça. Essaie avec un mot précis, par exemple : « c’est quoi un requin ? »'), inconnu: true };
         }
 
         // ===== Cadeau et missions du jour, soin =====
@@ -2288,7 +2364,7 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             const check = el('input'); check.type = 'checkbox'; check.checked = partage();
             consent.append(check, el('span', 'Avec l’accord d’un parent : le créateur peut voir mon âge, où je suis dans le jeu et mes questions au robot.'));
             document.getElementById('screenProfile').appendChild(consent);
-            const ECRANS = { screenWelcome: 'Accueil', screenCustomize: 'Atelier', screenProfile: 'Profil', screenMain: 'Avec le robot', screenWorld3D: 'Monde 3D', quizModal: 'Quiz', shopModal: 'Boutique', ideasModal: 'Boîte à idées', missionsModal: 'Missions', trophiesModal: 'Trophées' };
+            const ECRANS = { obbyModal: 'Obby', memoryModal: 'Memory', screenWelcome: 'Accueil', screenCustomize: 'Atelier', screenProfile: 'Profil', screenMain: 'Avec le robot', screenWorld3D: 'Monde 3D', quizModal: 'Quiz', shopModal: 'Boutique', ideasModal: 'Boîte à idées', missionsModal: 'Missions', trophiesModal: 'Trophées' };
             const visible = id => { const n = document.getElementById(id); return n && !n.classList.contains('screen-hidden'); };
             let dernier = '';
             const suivre = () => {

@@ -177,6 +177,27 @@
         canvas#obbyCanvas, canvas#drawCanvas, #world3dCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
     </style>
 <style>#openDrawBtn,#openMusicBtn,#openCareBtn{display:none!important}</style>
+<style>
+/* Téléphone, tablette, ordinateur : plein écran */
+.stage-16-9{width:100vw!important;height:100vh!important;height:100dvh!important;border:0!important;border-radius:0!important}
+.stage-16-9>section{overflow-y:auto;flex:0 0 100%;min-height:0}
+#screenWelcome>.flex-1{flex:1 0 auto}#screenWelcome>*{flex-shrink:0}
+#screenProfile{align-items:flex-start!important;padding-top:56px}
+@media(max-width:700px){#pseudoInput{min-width:0;width:100%}#screenMain{padding-top:58px!important}
+#screenMain>div:first-child,#screenMain>div:first-child>div,#screenWelcome>div:first-child,#screenWelcome>div:first-child>div{flex-wrap:wrap;gap:6px;min-width:0;margin-right:0!important}
+#screenMain>*,#screenMain>.grid>*{min-width:0;max-width:100%}
+#screenMain .justify-between>div{flex-wrap:wrap;min-width:0}#suggestionsContainer{justify-content:flex-start}#suggestionsContainer .sug-btn{white-space:normal;max-width:100%}
+#screenWelcome{padding-top:52px!important}}#screenProfile>.game-card{margin:auto}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:active{transform:scale(.9)}
+@media(max-width:700px){#screenCustomize .grid-cols-12,#screenMain .grid-cols-12{display:flex!important;flex-direction:column;align-items:stretch}
+#screenCustomize>.flex-1{flex:none}#customRobotMount{height:32vh!important}#screenMain,#screenCustomize{padding-top:52px!important}#screenCustomize .mr-44{margin-right:0}
+#screenProfile{align-items:flex-start;padding-top:56px}}
+.eclat{position:fixed;z-index:300;pointer-events:none;font-size:20px;animation:eclat .6s ease-out forwards}
+@keyframes eclat{to{transform:translate(var(--x),var(--y)) scale(.2);opacity:0}}
+@keyframes saute{50%{transform:translateY(-14px) rotate(6deg)}}
+@media(prefers-reduced-motion:reduce){.eclat{display:none}}
+</style>
+<style>input,textarea{-webkit-user-select:text!important;user-select:text!important}</style>
 </head>
 <body>
     <div id="appStage" class="stage-16-9 flex flex-col">
@@ -1685,7 +1706,19 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
             setMouth('thinking');
             setTimeout(async () => {
                 const res = smartLocalReply(q);
-                if (res.inconnu) { const t = await chercherVikidia(q).catch(() => null); if (t) res.text = t; }
+                if (res.inconnu) { const t = await chercherVikidia(q).catch(() => null); if (t) { res.text = t; res.inconnu = false; } }
+                // Parler comme un enfant (jamais pour les messages sérieux)
+                if (res.emotion !== 'calm') {
+                    res.text = res.inconnu ? 'Oh là là, ça je sais pas encore ! Tu peux me le demander avec un autre mot ?'
+                        : `${pick(['Oh oui, je sais !', 'Trop cool ta question !', 'Alors alors…', 'Hi hi !', 'Attends, je réfléchis… Ça y est !'])} ${res.text} ${pick(['C’est trop bien, hein ?', 'Tu le savais, toi ?', 'Waouh !', 'Encore une question ?'])}`;
+                    if (res.emotion === 'joke' || /^Bravo/.test(res.text)) res.text = res.text.replace(/ (C’est trop bien, hein \?|Tu le savais, toi \?)$/, ' Hi hi !');
+                }
+                // Parler comme un enfant (jamais sur un message d'aide)
+                if (!res.text.includes('119')) {
+                    const debut = res.inconnu ? ['Oh là là ! ', 'Hmm… ', 'Oups ! '] : ['Oh, je sais ! ', 'Trop cool ! ', 'Alors, alors… ', 'Waouh, bonne question ! '];
+                    const fin = [' Hihi !', ' C’est génial, hein ?', ' Tu le savais, toi ?', ''];
+                    if (res.emotion !== 'joke') res.text = pick(debut) + res.text + (res.inconnu ? '' : pick(fin));
+                }
                 isThinking = false;
                 document.getElementById('thinkingDots').classList.add('hidden');
                 document.getElementById('bubbleText').classList.remove('hidden');
@@ -1895,7 +1928,7 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
                             clearInterval(memTimer);
                             const t = Math.max(1, Math.round((Date.now() - debut) / 1000));
                             if (!record || t < record) localStorage.setItem(cle, t);
-                            info(t); addRewards(memSize, memSize * 4); played(); showToast(!record || t < record ? `Nouveau record : ${t} s !` : 'Memory réussi !', '🃏');
+                            info(t); window.finDefi?.('memory' + memSize, t); addRewards(memSize, memSize * 4); played(); showToast(!record || t < record ? `Nouveau record : ${t} s !` : 'Memory réussi !', '🃏');
                         }
                     } else setTimeout(() => { if (game !== memGame) return; open.forEach(x => { delete x.dataset.vu; x.tourner('❔'); }); open = []; }, 800);
                 };
@@ -1965,13 +1998,14 @@ const ADMIN_UID = "7XLHrdX9r1VJoqSQON2n3qimJ3l2";
                     octx.fillRect(p.x - cam, p.y, p.w, 12);
                     if (p.piece) octx.fillText('🪙', p.x + p.w / 2 - cam - 9, p.y - 32);
                 });
-                octx.font = '24px serif'; octx.fillText('🤖', x - cam - 2, y);
+                octx.font = '24px serif'; if (window.persoImg?.complete) octx.drawImage(window.persoImg, x - cam - 7, y - 20, 34, 45); else octx.fillText('🤖', x - cam - 2, y);
                 octx.font = 'bold 15px sans-serif'; octx.fillStyle = score >= 20 ? '#fff' : '#0F172A';
                 octx.fillText(`${'❤️'.repeat(vies)}  🪙 ${pieces}  🏆 ${Math.max(record, score)}`, 10, 8);
                 if (y > H) {
                     if (--vies > 0) { x = sauf.x + sauf.w / 2; y = sauf.y - 70; vy = 0; jumps = 2; playBeep(200, 0.2); }
                     else {
                         if (score > record) localStorage.setItem('bipbopObby', score);
+                        window.finDefi?.('obby', score);
                         $('obbyOverlayTitle').textContent = `${score > record ? 'Nouveau record' : 'Score'} : ${score}. On recommence ?`;
                         $('obbyOverlay').classList.remove('screen-hidden');
                         if (score) addRewards(Math.min(score, 20) + pieces, score * 2); played(); return;
@@ -2781,6 +2815,162 @@ Espace|Space|Espacio`;
         applyRobotAppearance();
         updateWelcomeButtons();
         showScreen('welcome');
+
+        // ===== Effets, personnage, amis et défis =====
+        (() => {
+            const $id = id => document.getElementById(id);
+            const mk = (tag, txt = '') => { const n = document.createElement(tag); n.textContent = txt; if (tag === 'button') n.type = 'button'; return n; };
+            const eclat = (x, y, e) => { for (let i = 0; i < 6; i++) { const p = mk('i', e || pick(['⭐', '✨', '🎈', '💖'])); p.className = 'eclat'; p.style.cssText = `left:${x}px;top:${y}px;--x:${Math.cos(i) * 60}px;--y:${Math.sin(i) * 60}px`; document.body.append(p); setTimeout(() => p.remove(), 600); } };
+            document.addEventListener('pointerdown', ev => { if (ev.target.closest('button') && !ev.target.closest('#adm,#obbyModal')) { eclat(ev.clientX, ev.clientY); playBeep(500 + Math.random() * 400, 0.04); } });
+
+            // Vrai personnage dessiné en SVG
+            const choix = {
+                peau: ['Peau', ['#ffdbb5', '#eab08a', '#c68642', '#8d5524', '#5c3317']],
+                coupe: ['Coiffure', ['court', 'long', 'boucles', 'couettes', 'crête']],
+                cheveux: ['Cheveux', ['#2b1b10', '#8b4513', '#f4c542', '#d9480f', '#7c3aed', '#0ea5e9']],
+                haut: ['T-shirt', ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#1f2937']],
+                bas: ['Pantalon', ['#1e3a8a', '#374151', '#7c2d12', '#6d28d9', '#0f766e']],
+                plus: ['Accessoire', ['rien', 'lunettes', 'casquette', 'couronne', 'cape']]
+            };
+            let perso = { peau: '#eab08a', coupe: 'court', cheveux: '#2b1b10', haut: '#3b82f6', bas: '#1e3a8a', plus: 'rien' };
+            try { const g = JSON.parse(localStorage.getItem('bipbopPerso2')); for (const k in choix) if (choix[k][1].includes(g?.[k])) perso[k] = g[k]; } catch { /* premier passage */ }
+            const dessin = () => {
+                const p = perso, h = p.cheveux;
+                const derriere = { long: `<path d="M22 45Q20 8 50 10Q80 8 78 45L80 78H20Z" fill="${h}"/>`, couettes: `<circle cx="18" cy="48" r="12" fill="${h}"/><circle cx="82" cy="48" r="12" fill="${h}"/>` }[p.coupe] || '';
+                const devant = p.coupe === 'boucles' ? [28, 39, 50, 61, 72].map((x, i) => `<circle cx="${x}" cy="${i % 4 ? 20 : 28}" r="10" fill="${h}"/>`).join('')
+                    : p.coupe === 'crête' ? `<path d="M40 24L44 3L50 16L57 3L61 24Z" fill="${h}"/>` : `<path d="M25 40Q24 13 50 14Q77 13 75 40Q66 25 50 28Q36 30 25 40Z" fill="${h}"/>`;
+                const plus = { lunettes: '<g fill="none" stroke="#111" stroke-width="2.5"><circle cx="40" cy="42" r="7"/><circle cx="60" cy="42" r="7"/><path d="M47 42h6"/></g>', casquette: '<path d="M26 28Q28 8 50 9Q73 8 74 28H92V33H26Z" fill="#dc2626"/>', couronne: '<path d="M32 22V4L42 13L50 2L58 13L68 4V22Z" fill="#facc15" stroke="#b45309" stroke-width="2"/>' }[p.plus] || '';
+                return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 130" width="100" height="130">${p.plus === 'cape' ? '<path d="M34 68L12 118H88L66 68Z" fill="#b91c1c"/>' : ''}${derriere}
+                <g stroke="${p.bas}" stroke-width="13" stroke-linecap="round"><path d="M42 98V117M58 98V117"/></g><path d="M37 123h10M53 123h10" stroke="#111827" stroke-width="9" stroke-linecap="round"/>
+                <g stroke="${p.peau}" stroke-width="9" stroke-linecap="round"><path d="M33 75L21 95M67 75L79 95"/></g><path d="M34 70Q50 62 66 70L68 101H32Z" fill="${p.haut}"/><path d="M34 72L27 83M66 72L73 83" stroke="${p.haut}" stroke-width="12" stroke-linecap="round"/>
+                <circle cx="50" cy="42" r="26" fill="${p.peau}"/><circle cx="40" cy="42" r="3.5" fill="#111"/><circle cx="60" cy="42" r="3.5" fill="#111"/><path d="M41 53Q50 61 59 53" fill="none" stroke="#7f1d1d" stroke-width="3" stroke-linecap="round"/>
+                <g fill="#fb7185" opacity=".45"><circle cx="33" cy="51" r="4"/><circle cx="67" cy="51" r="4"/></g>${devant}${plus}</svg>`;
+            };
+            const apercu = mk('div'), avatar = mk('button');
+            apercu.style.width = '110px';
+            avatar.title = 'Mon personnage'; avatar.style.cssText = 'position:absolute;z-index:15;right:22%;bottom:86px;width:clamp(70px,13vmin,130px)';
+            const maj = () => { const svg = dessin(); apercu.innerHTML = avatar.innerHTML = svg; window.persoImg = new Image(); window.persoImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+            avatar.onclick = () => avatar.animate([{ transform: 'none' }, { transform: 'translateY(-50px) rotate(360deg)' }, { transform: 'none' }], 600);
+            const atelier = mk('div'); atelier.style.cssText = 'display:grid;gap:5px;justify-items:center';
+            atelier.append(mk('b', '✨ Crée ton personnage'), apercu);
+            for (const [cle, [nom, liste]] of Object.entries(choix)) {
+                const ligne = mk('div'); ligne.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;justify-content:center;align-items:center;font-size:12px';
+                ligne.append(mk('b', nom));
+                liste.forEach(v => { const c = v.startsWith('#'), b = mk('button', c ? '' : v); b.title = nom; b.style.cssText = c ? `width:28px;height:28px;padding:0;flex:none;border-radius:50%;border:2px solid #64748b;background:${v}` : 'background:#e0f2fe;border-radius:10px;padding:3px 8px'; b.onclick = () => { perso[cle] = v; localStorage.setItem('bipbopPerso2', JSON.stringify(perso)); maj(); }; ligne.append(b); });
+                atelier.append(ligne);
+            }
+            $id('pseudoInput').parentElement.after(atelier);
+            $id('screenMain').append(avatar); maj();
+
+            // Inviter des amis et se défier avec un lien (sans discussion entre joueurs)
+            const jeux = { obby: ['Obby', 'bipbopObby', 'openObbyBtn', 'points'], memory6: ['Memory facile', 'bipbopMemory6', 'openMemoryBtn', 's'], memory8: ['Memory moyen', 'bipbopMemory8', 'openMemoryBtn', 's'], memory10: ['Memory difficile', 'bipbopMemory10', 'openMemoryBtn', 's'] };
+            function preparer(id, but, qui) {
+                window.finDefi = (joue, n) => { if (joue !== id) return; const gagne = id === 'obby' ? n > but : n < but; showToast(gagne ? `Tu as battu ${qui} !` : `${qui} garde la victoire : ${but} ${jeux[id][3]}`, gagne ? '🏆' : '⚔️'); };
+            }
+            const partager = async (texte, hash = '') => {
+                const url = location.origin + location.pathname + hash;
+                try {
+                    if (navigator.share) await navigator.share({ text: texte, url });
+                    else { await navigator.clipboard.writeText(`${texte} ${url}`); showToast('Lien copié !', '🔗'); }
+                } catch { window.prompt('Copie ce lien :', url); }
+            };
+            const fenetre = (titre, boutons) => {
+                const fond = mk('div'); fond.style.cssText = 'position:fixed;inset:0;z-index:205;background:rgba(15,23,42,.75);display:flex;align-items:center;justify-content:center;padding:16px';
+                const box = mk('div'); box.style.cssText = 'background:#fff;color:#1e293b;border-radius:22px;padding:18px;display:grid;gap:10px;text-align:center;width:min(420px,100%);font-weight:700';
+                box.append(mk('p', titre));
+                [...boutons, ['Fermer']].forEach(([t, f]) => { const b = mk('button', t); b.className = 'btn-3d btn-3d-blue font-black px-4 py-2 rounded-full'; b.onclick = () => { fond.remove(); f?.(); }; box.append(b); });
+                fond.append(box); document.body.append(fond);
+            };
+            // Amis par code, messages tout prêts uniquement
+            const PHRASES = ['Salut ! 👋', 'Tu veux jouer ? 🎮', 'Je te défie à l’Obby ! ⚔️', 'Je te défie au Memory ! 🃏', 'Bravo ! 🎉', 'Trop fort ! 😮', 'Merci ! 😊', 'Oui 👍', 'Non 👎', 'À bientôt ! 👋', '😂', '❤️'];
+            const mesAmis = async () => {
+                if (!window.firebase?.apps?.length && !window.firebase?.auth) return window.alert('Les amis ne marchent pas ici : Firebase ne s’est pas chargé. Ouvre le site sur son adresse github.io avec internet.');
+                let moi = firebase.auth().currentUser?.uid;
+                if (!moi) {
+                    showToast('Connexion…', '⏳');
+                    try { moi = (await firebase.auth().signInAnonymously()).user.uid; }
+                    catch (e) { return window.alert(`Connexion impossible. Ouvre le site sur son adresse github.io. Code : ${e.code || e.message}`); }
+                }
+                const fs = firebase.firestore(), pseudo = String(appState.pseudo || 'Joueur').slice(0, 16);
+                // Code unique : les règles refusent un code déjà pris par quelqu'un d'autre
+                const tirer = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join('');
+                let code = localStorage.getItem('bipbopCodeUid') === moi ? localStorage.getItem('bipbopCode') : null, pret = false;
+                for (let essai = 0; essai < 3 && !pret; essai++) {
+                    code ||= tirer();
+                    try { await fs.doc(`codes/${code}`).set({ uid: moi, pseudo }); pret = true; localStorage.setItem('bipbopCode', code); localStorage.setItem('bipbopCodeUid', moi); }
+                    catch { code = null; }
+                }
+                const fond = mk('div'); fond.style.cssText = 'position:fixed;inset:0;z-index:205;background:rgba(15,23,42,.75);display:flex;align-items:center;justify-content:center;padding:12px';
+                const box = mk('div'); box.style.cssText = 'background:#fff;color:#1e293b;border-radius:22px;padding:16px;display:grid;gap:8px;width:min(440px,100%);max-height:90dvh;overflow-y:auto;font-weight:700;text-align:center';
+                const corps = mk('div'); corps.style.cssText = 'display:grid;gap:8px';
+                let stopListe, stopChat;
+                const btn = (t, f) => { const b = mk('button', t); b.className = 'btn-3d btn-3d-blue font-black text-xs px-3 py-1.5 rounded-full'; b.onclick = f; return b; };
+                const ligne = (...n) => { const d = mk('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center'; d.append(...n); return d; };
+                const champ = mk('input'); champ.placeholder = 'Code de ton ami'; champ.maxLength = 6; champ.autocapitalize = 'characters'; champ.autocomplete = 'off'; champ.style.cssText = '-webkit-user-select:text;user-select:text;font-size:18px;background:#fff;color:#1e293b;border:2px solid #7dd3fc;border-radius:12px;padding:6px;width:160px;text-transform:uppercase;text-align:center';
+                const ajouter = async () => {
+                    const c = champ.value.trim().toUpperCase();
+                    if (!/^[A-Z0-9]{6}$/.test(c)) return showToast('Le code a 6 caractères.', '⚠️');
+                    try {
+                        const lui = (await fs.doc(`codes/${c}`).get()).data();
+                        if (!lui || lui.uid === moi) return showToast('Code introuvable.', '⚠️');
+                        const membres = [moi, lui.uid].sort();
+                        await fs.doc(`amis/${membres.join('_')}`).set({ membres, noms: { [moi]: pseudo, [lui.uid]: lui.pseudo }, de: moi, ok: false });
+                        champ.value = ''; showToast(`Demande envoyée à ${lui.pseudo}`, '💌');
+                    } catch { showToast('Demande impossible (peut-être déjà envoyée).', '⚠️'); }
+                };
+                const liste = () => {
+                    stopChat?.();
+                    const mien = mk('p', pret ? code : 'Indisponible');
+                    mien.style.cssText = '-webkit-user-select:text;user-select:text;font-size:30px;letter-spacing:4px;background:#fef3c7;border:3px dashed #f59e0b;border-radius:14px;padding:6px';
+                    if (!pret) { corps.replaceChildren(mk('p', 'Mon code ami'), mien, mk('p', 'Les règles Firebase des amis ne sont pas publiées, ou il n’y a pas d’internet.')); return; }
+                    corps.replaceChildren(mk('p', 'Mon code ami'), mien, btn('📋 Copier mon code', () => navigator.clipboard.writeText(code).then(() => showToast('Code copié !', '📋')).catch(() => showToast('Recopie le code à la main.', '✏️'))), mk('p', 'Ajouter un ami'), ligne(champ, btn('Ajouter', ajouter)));
+                    const zone = mk('div'); zone.style.cssText = 'display:grid;gap:8px'; corps.append(zone);
+                    stopListe = fs.collection('amis').where('membres', 'array-contains', moi).onSnapshot(q => {
+                        zone.replaceChildren(...q.docs.map(d => {
+                            const a = d.data(), nom = a.noms[a.membres.find(m => m !== moi)];
+                            const suppr = btn(a.ok || a.de === moi ? '🗑️ Supprimer' : 'Refuser', () => d.ref.delete());
+                            if (a.ok) return ligne(mk('span', `🧒 ${nom}`), btn('💬 Écrire', () => chat(d.ref, nom)), btn('⚔️ Défi', () => defier(d.ref, nom)), suppr);
+                            if (a.de === moi) return ligne(mk('span', `⏳ ${nom}`), suppr);
+                            return ligne(mk('span', `${nom} veut être ton ami`), btn('Accepter', () => d.ref.update({ ok: true })), suppr);
+                        }));
+                        if (q.empty) zone.append(mk('span', 'Pas encore d’ami. Donne ton code à quelqu’un que tu connais.'));
+                    }, () => zone.replaceChildren(mk('span', 'Impossible de charger les amis.')));
+                };
+                const defier = (ref, nom) => {
+                    stopListe?.();
+                    const faits = Object.entries(jeux).filter(([, j]) => Number(localStorage.getItem(j[1])) > 0);
+                    corps.replaceChildren(btn('← Mes amis', liste), mk('p', `Quel défi pour ${nom} ?`), ...faits.map(([id, [jeu, cle, , u]]) => {
+                        const n = Number(localStorage.getItem(cle));
+                        return btn(`⚔️ ${jeu} : ${n} ${u}`, () => ref.collection('msgs').add({ de: moi, i: -1, jeu: id, score: n, at: Date.now() }).then(() => { showToast(`Défi envoyé à ${nom} !`, '⚔️'); chat(ref, nom); }).catch(() => showToast('Défi non envoyé.', '⚠️')));
+                    }));
+                    if (!faits.length) corps.append(mk('p', 'Joue d’abord à l’Obby ou au Memory pour avoir un score à défier.'));
+                };
+                const fermer = () => { stopListe?.(); stopChat?.(); fond.remove(); };
+                const chat = (ref, nom) => {
+                    stopListe?.();
+                    const fil = mk('div'); fil.style.cssText = 'display:grid;gap:4px;max-height:35dvh;overflow-y:auto';
+                    corps.replaceChildren(btn('← Mes amis', liste), mk('p', `💬 ${nom}`), fil, ligne(...PHRASES.map((t, i) => btn(t, () => ref.collection('msgs').add({ de: moi, i, at: Date.now() }).catch(() => showToast('Message non envoyé.', '⚠️'))))));
+                    stopChat = ref.collection('msgs').orderBy('at', 'desc').limit(20).onSnapshot(q => {
+                        fil.replaceChildren(...q.docs.reverse().map(d => { const m = d.data(), j = m.i === -1 && jeux[m.jeu], p = mk('p', `${m.de === moi ? 'Moi' : nom} : ${j ? `⚔️ Défi ${j[0]} : ${Number(m.score)} ${j[3]}` : PHRASES[m.i] || '…'}`); p.style.textAlign = m.de === moi ? 'right' : 'left';
+                            if (j && m.de !== moi) p.append(' ', btn('Relever', () => { preparer(m.jeu, Number(m.score), nom); fermer(); $id(j[2]).click(); }));
+                            return p; }));
+                        fil.scrollTop = fil.scrollHeight;
+                    }, () => {});
+                };
+                box.append(corps, btn('💌 Inviter par lien (avec un parent)', () => partager('Viens jouer avec moi à Bip-Bop Universe !')), btn('Fermer', fermer));
+                fond.append(box); document.body.append(fond); liste();
+            };
+            const inviter = mk('button', '👫 Amis'); inviter.className = 'btn-3d btn-3d-pink font-black text-xs px-3 py-1.5 rounded-full';
+            inviter.onclick = mesAmis;
+            $id('openWorld3dBtn').before(inviter);
+            const lu = /^#defi=(obby|memory6|memory8|memory10)\.(\d{1,5})\.([^.]{1,80})$/.exec(location.hash);
+            if (lu) {
+                const [, id, score] = lu, [nom, , bouton, u] = jeux[id], but = Number(score);
+                let qui = 'Un ami'; try { qui = decodeURIComponent(lu[3]).slice(0, 16); } catch { /* lien abîmé */ }
+                preparer(id, but, qui);
+                fenetre(`⚔️ ${qui} te défie au ${nom} : ${but} ${u}. Crée ton personnage, puis ouvre le jeu et bats ce score !`, [['J’accepte !']]);
+            }
+        })();
     </script>
 <style>
 button{transition:translate .15s,scale .15s,filter .15s}
